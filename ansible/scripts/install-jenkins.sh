@@ -14,10 +14,7 @@ java -jar /tmp/jenkins-plugin-manager.jar \
 chown -R jenkins:jenkins /var/lib/jenkins/plugins
 
 mkdir -p /etc/systemd/system/jenkins.service.d
-cat > /etc/systemd/system/jenkins.service.d/listen.conf <<'EOF'
-[Service]
-Environment="JENKINS_LISTEN_ADDRESS=127.0.0.1"
-EOF
+mv /tmp/listen.conf /etc/systemd/system/jenkins.service.d/listen.conf
 
 mkdir -p /var/lib/jenkins/ansible /var/lib/jenkins/init.groovy.d
 cp -a /home/ec2-user/ansible/. /var/lib/jenkins/ansible/

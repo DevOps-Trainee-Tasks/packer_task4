@@ -15,6 +15,11 @@ build {
   destination = "/tmp/task4.groovy"
   }
 
+  provisioner "file" {
+    source = "scripts/listen.conf"
+    destination = "/tmp/listen.conf"
+  }
+
   provisioner "shell" {
     script = "scripts/install-jenkins.sh"
     execute_command = "sudo bash '{{ .Path }}'"

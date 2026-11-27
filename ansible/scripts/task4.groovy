@@ -2,6 +2,10 @@ import jenkins.model.Jenkins
 import hudson.model.FreeStyleProject
 import hudson.tasks.Shell
 import hudson.util.Secret
+import hudson.security.HudsonPrivateSecurityRealm
+import hudson.security.FullControlOnceLoggedInAuthorizationStrategy
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
 import com.cloudbees.plugins.credentials.CredentialsScope
 import com.cloudbees.plugins.credentials.SecretBytes
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider
@@ -12,22 +16,54 @@ import org.jenkinsci.plugins.credentialsbinding.impl.FileBinding
 import org.jenkinsci.plugins.credentialsbinding.impl.StringBinding
 import org.jenkinsci.plugins.credentialsbinding.impl.SecretBuildWrapper
 
+def jenkins = Jenkins.get()
+
+def realm = jenkins.securityRealm instanceof HudsonPrivateSecurityRealm
+    ? jenkins.securityRealm
+    : new HudsonPrivateSecurityRealm(false, false, null)
+
+def authorization = new FullControlOnceLoggedInAuthorizationStrategy()
+authorization.setAllowAnonymousRead(false)
+
+jenkins.setSecurityRealm(realm)
+jenkins.setAuthorizationStrategy(authorization)
+jenkins.save()
+
 def readSecret = { name ->
-    def process = new ProcessBuilder(
-        'aws', 'secretsmanager', 'get-secret-value',
-        '--secret-id', name,
-        '--region', 'us-east-1',
-        '--query', 'SecretString',
-        '--output', 'text'
-    ).start()
+    for (int attempt = 0; attempt < 30; attempt++) {
+        def command = new ProcessBuilder(
+            'aws', 'secretsmanager', 'get-secret-value',
+            '--secret-id', name,
+            '--region', 'us-east-1',
+            '--query', 'SecretString',
+            '--output', 'text',
+            '--cli-connect-timeout', '5',
+            '--cli-read-timeout', '5'
+        )
 
-    def value = process.inputStream.getText('UTF-8').trim()
+        command.environment().put('AWS_MAX_ATTEMPTS', '1')
+        def process = command.start()
+        def value = process.inputStream.getText('UTF-8').trim()
 
-    if (process.waitFor() != 0) {
-        throw new IllegalStateException("Cannot read AWS secret: ${name}")
+        if (process.waitFor() == 0 && value) {
+            return value
+        }
+
+        Thread.sleep(10000)
     }
 
-    value
+    throw new IllegalStateException("Cannot read AWS secret: ${name}")
+}
+
+def oauthSecrets = new JsonSlurper().parseText(readSecret('task4/oauth2'))
+def adminPassword = oauthSecrets.remove('jenkins-admin-password')
+
+if (!adminPassword) {
+    throw new IllegalStateException('Missing jenkins-admin-password in task4/oauth2')
+}
+
+if (!realm.getAllUsers().any { it.id == 'admin' }) {
+    realm.createAccount('admin', adminPassword)
 }
 
 def domain = Domain.global()
@@ -45,7 +81,7 @@ def oauth = new StringCredentialsImpl(
     CredentialsScope.GLOBAL,
     'task4-oauth2',
     '',
-    Secret.fromString(readSecret('task4/oauth2'))
+    Secret.fromString(JsonOutput.toJson(oauthSecrets))
 )
 
 [key, oauth].each { credential ->
@@ -58,7 +94,6 @@ def oauth = new StringCredentialsImpl(
     }
 }
 
-def jenkins = Jenkins.get()
 def job = jenkins.getItem('task4-deploy')
 
 if (job == null) {
