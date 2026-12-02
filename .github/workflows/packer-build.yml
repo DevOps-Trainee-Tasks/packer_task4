@@ -1,11 +1,8 @@
 name: Packer Build
 
 on:
-  push:
+  pull_request:
     branches: [main]
-    paths:
-      - ansible/**
-      - public/**
 
 permissions:
   contents: read
@@ -13,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +25,7 @@ jobs:
           aws-region: us-east-1
       - name: Build changed images
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha }}
         run: |
           for dir in ansible public; do
             if ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$dir/"; then
