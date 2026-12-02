@@ -1,0 +1,40 @@
+name: Packer Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ansible/**
+      - public/**
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: hashicorp/setup-packer@v3
+        with:
+          version: 1.16.2
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Build changed images
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          for dir in ansible public; do
+            if ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$dir/"; then
+              cd "$dir"
+              packer init .
+              packer validate .
+              packer build .
+              cd ..
+            fi
+          done
